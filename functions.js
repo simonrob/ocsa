@@ -1,4 +1,5 @@
 const signatureSetting = 'calendarSignature';
+const errorNotificationKey = 'calendarSignatureError';
 
 let existingBody = '';
 let requestHeader = undefined;
@@ -165,13 +166,15 @@ function addSignature(firstTime) {
 						// it would be better to call addSignature (with requestHeader) to add the signature straight
 						// away, but there is no way (without a page refresh) to reload the roamingSettings object; if 
 						// we instead call addSignature from the save callback, Office.context.mailbox is undefined...
-						if (typeof requestHeader === 'object') {
-							requestHeader.completed();
-							requestHeader = undefined;
-						}
+						completeRequest();
+					});
+					dialog.addEventHandler(Office.EventType.DialogEventReceived, function (event) {
+						// e.g., 12006: the user closed the dialog without saving - nothing to add, but we must finish
+						console.log('addSignature: dialog event', event.error);
+						completeRequest();
 					});
 				} else {
-					console.log('displayDialogAsync', asyncResult.status, ':', asyncResult.error.message);
+					reportError('Unable to open the signature editor', 'displayDialogAsync', asyncResult);
 				}
 			}
 		);
@@ -209,10 +212,36 @@ function addSignature(firstTime) {
 				}
 				*/
 			} else {
-				console.log('addSignature', asyncResult.status, ':', asyncResult.error.message);
+				reportError('Unable to read the event’s description', 'addSignature', asyncResult);
 			}
 		}
 	);
+}
+
+function completeRequest() {
+	// hide the "working on your request" message - must always be called when triggered from the ribbon button
+	if (typeof requestHeader === 'object') {
+		const request = requestHeader;
+		requestHeader = undefined;
+		try {
+			request.completed();
+		} catch (error) {
+			console.error('completeRequest:', error);
+		}
+	}
+}
+
+function reportError(userMessage, context, asyncResult) {
+	console.error(context, asyncResult.status, ':', asyncResult.error && asyncResult.error.message);
+	try {
+		Office.context.mailbox.item.notificationMessages.replaceAsync(errorNotificationKey, {
+			type: Office.MailboxEnums.ItemNotificationMessageType.ErrorMessage,
+			message: 'Signature add-in: ' + userMessage + ' – please try again' // note: max 150 characters
+		});
+	} catch (error) {
+		console.error('reportError: unable to show notification:', error);
+	}
+	completeRequest();
 }
 
 function appendSignature(firstTime, bodyContent) {
@@ -225,14 +254,15 @@ function appendSignature(firstTime, bodyContent) {
 					// second step: add just the signature, replacing the existing body
 					addSignature(false);
 				} else {
-					// final step: hide the "working on your request" message
-					if (typeof requestHeader === 'object') {
-						requestHeader.completed();
-						requestHeader = undefined;
+					// final step: hide the "working on your request" message (and any previous error)
+					try {
+						Office.context.mailbox.item.notificationMessages.removeAsync(errorNotificationKey);
+					} catch (error) {
 					}
+					completeRequest();
 				}
-			} else{
-				console.log('appendSignature', asyncResult.status, ':', asyncResult.error.message);
+			} else {
+				reportError('Unable to add the signature', 'appendSignature', asyncResult);
 			}
 		}
 	);
