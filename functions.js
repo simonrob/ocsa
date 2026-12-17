@@ -190,13 +190,16 @@ function addSignature(firstTime) {
 		Office.CoercionType.Html,
 		function (asyncResult) {
 			if (asyncResult.status === Office.AsyncResultStatus.Succeeded) {
-				if (asyncResult.value.indexOf('</body>') !== -1) {
-					// most versions of Outlook handle appending to HTML with no problem; the old macOS interface needs help
-					appendSignature(false, asyncResult.value.replace('</body>', 
-						Base64.decode(Office.context.roamingSettings.get(signatureSetting)) + '</body>'));
+				const body = asyncResult.value;
+				const signature = Base64.decode(Office.context.roamingSettings.get(signatureSetting));
+
+				// most versions of Outlook handle appending to HTML with no problem; the old macOS interface needs help
+				// note: we splice rather than using String.replace, which would interpret `$` patterns in the signature
+				const bodyCloseIndex = lastBodyCloseIndex(body);
+				if (bodyCloseIndex !== -1) {
+					appendSignature(false, body.slice(0, bodyCloseIndex) + signature + body.slice(bodyCloseIndex));
 				} else {
-					appendSignature(false, asyncResult.value + 
-						Base64.decode(Office.context.roamingSettings.get(signatureSetting)));
+					appendSignature(false, body + signature);
 				}
 
 				/*
@@ -216,6 +219,17 @@ function addSignature(firstTime) {
 			}
 		}
 	);
+}
+
+function lastBodyCloseIndex(html) {
+	// the position of the final (case-insensitive) </body> tag, or -1 if there isn't one
+	const bodyClosePattern = /<\/body\s*>/gi;
+	let index = -1;
+	let match;
+	while ((match = bodyClosePattern.exec(html)) !== null) {
+		index = match.index;
+	}
+	return index;
 }
 
 function completeRequest() {
