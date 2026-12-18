@@ -353,10 +353,10 @@ var Base64 = {
 				chr2 = ((enc2 & 15) << 4) | (enc3 >> 2);
 				chr3 = ((enc3 & 3) << 6) | enc4;
 				output = output + String.fromCharCode(chr1);
-				if (enc3 != 64) {
+				if (enc3 !== 64) {
 					output = output + String.fromCharCode(chr2);
 				}
-				if (enc4 != 64) {
+				if (enc4 !== 64) {
 					output = output + String.fromCharCode(chr3);
 				}
 			} // Whend 
@@ -370,11 +370,21 @@ var Base64 = {
 			string = string.replace(/\r\n/g, '\n');
 			for (var n = 0; n < string.length; n++) {
 				var c = string.charCodeAt(n);
+				var next = n + 1 < string.length ? string.charCodeAt(n + 1) : 0;
 				if (c < 128) {
 					utftext += String.fromCharCode(c);
 				} else if ((c > 127) && (c < 2048)) {
 					utftext += String.fromCharCode((c >> 6) | 192);
 					utftext += String.fromCharCode((c & 63) | 128);
+				} else if (c >= 0xD800 && c <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) {
+					// surrogate pair (e.g., emoji): encode as a single 4-byte sequence (standard UTF-8)
+					// note: older versions encoded each half separately (CESU-8); _utf8_decode handles both
+					var codePoint = ((c - 0xD800) << 10) + (next - 0xDC00) + 0x10000;
+					utftext += String.fromCharCode((codePoint >> 18) | 240);
+					utftext += String.fromCharCode(((codePoint >> 12) & 63) | 128);
+					utftext += String.fromCharCode(((codePoint >> 6) & 63) | 128);
+					utftext += String.fromCharCode((codePoint & 63) | 128);
+					n++;
 				} else {
 					utftext += String.fromCharCode((c >> 12) | 224);
 					utftext += String.fromCharCode(((c >> 6) & 63) | 128);
@@ -399,7 +409,16 @@ var Base64 = {
 				c2 = utftext.charCodeAt(i + 1);
 				string += String.fromCharCode(((c & 31) << 6) | (c2 & 63));
 				i += 2;
+			} else if (c > 239) {
+				// 4-byte sequence - decode to a surrogate pair
+				c2 = utftext.charCodeAt(i + 1);
+				c3 = utftext.charCodeAt(i + 2);
+				var c4 = utftext.charCodeAt(i + 3);
+				var codePoint = (((c & 7) << 18) | ((c2 & 63) << 12) | ((c3 & 63) << 6) | (c4 & 63)) - 0x10000;
+				string += String.fromCharCode(0xD800 + (codePoint >> 10), 0xDC00 + (codePoint & 1023));
+				i += 4;
 			} else {
+				// note: this also handles the separately-encoded surrogate halves (CESU-8) saved by older versions
 				c2 = utftext.charCodeAt(i + 1);
 				c3 = utftext.charCodeAt(i + 2);
 				string += String.fromCharCode(((c & 15) << 12) | ((c2 & 63) << 6) | (c3 & 63));
