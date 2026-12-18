@@ -1,6 +1,9 @@
 const signatureSetting = 'calendarSignature';
 const errorNotificationKey = 'calendarSignatureError';
 
+// roamingSettings are limited to 32KB in total (including keys and JSON overhead) - leave some space for that
+const maxEncodedSignatureLength = 31 * 1024;
+
 let existingBody = '';
 let requestHeader = undefined;
 
@@ -72,9 +75,14 @@ function showInterface() {
 	}
 }
 
+function isFirstLaunchDialog() {
+	return window.location.search.indexOf('?firstlaunch') !== -1;
+}
+
 function showTaskPaneMessage(messageText, autoHide) {
 	if (window.jQuery) {
-		$('#messageBox').text(messageText).show().delay(2500).queue(function (next) {
+		// stop(true) clears any pending hide from a previous message so it can't hide this one early
+		$('#messageBox').stop(true).text(messageText).show().delay(2500).queue(function (next) {
 			if (autoHide) {
 				$(this).hide();
 			}
@@ -91,7 +99,7 @@ function resizeEditor() {
 	const closestBox = trumbowygElement.closest('.trumbowyg-box');
 
 	// the first launch popup is shown in a different style, so needs a slight visual edit
-	if (window.location.search.indexOf('?firstlaunch') !== -1) {
+	if (isFirstLaunchDialog()) {
 		$('body').css({padding: 0});
 		saveButton.css({margin: 0, marginRight: 6});
 	}
@@ -110,8 +118,6 @@ function cleanIDAndClassValues(bodyContent) {
 }
 
 function saveSignature() {
-	let hasSavedSignature = Office.context.roamingSettings.get(signatureSetting);
-
 	// we need to remove any id="[id]" (+ class="") because Outlook replaces it with id="x_[id]", which breaks detection
 	let signature;
 	if (window.jQuery) {
@@ -120,14 +126,27 @@ function saveSignature() {
 		signature = cleanIDAndClassValues(document.getElementById('signatureText').value);
 	}
 
+	const encodedSignature = Base64.encode(signature);
+	if (encodedSignature.length > maxEncodedSignatureLength) {
+		// most likely cause is an embedded image (stored inline as a data URI)
+		showTaskPaneMessage('✗    Signature is too large to save – please remove images and retry', false);
+		console.error('saveSignature: encoded signature is', encodedSignature.length, 'characters; limit is',
+			maxEncodedSignatureLength);
+		return;
+	}
+
 	showTaskPaneMessage('✎    Saving…', false);
-	Office.context.roamingSettings.set(signatureSetting, Base64.encode(signature));
+	Office.context.roamingSettings.set(signatureSetting, encodedSignature);
 	Office.context.roamingSettings.saveAsync(function(asyncResult) {
 		if (asyncResult.status === Office.AsyncResultStatus.Succeeded) {
 			showTaskPaneMessage('✓    Saved', true);
-			if (!hasSavedSignature) {
-				if (typeof Office.context.ui.messageParent == 'function') {
-					Office.context.ui.messageParent(true.toString()); // first time - close dialog and re-add signature
+			if (isFirstLaunchDialog()) {
+				// first time (only shown when no signature exists) - close the dialog and complete the parent request
+				// note: messageParent is defined everywhere, but only valid in a dialog, so we can't just check for it
+				try {
+					Office.context.ui.messageParent(true.toString());
+				} catch (error) {
+					console.error('saveSignature: messageParent failed:', error);
 				}
 			}
 			// Office.addin.hide(); // not supported on the web
