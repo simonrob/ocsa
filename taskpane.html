@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Signature Settings</title>
     <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.0/jquery.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
 
     <!-- using Trumbowyg 2.19.1 because versions after this have a change to wrap the cursor in <p> when empty (03fb78b), which adds unwanted initial padding to the element -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Trumbowyg/2.19.1/trumbowyg.min.js"></script>
@@ -22,7 +22,7 @@
             color: #252423;
         }
 
-        #saveSignature, #addSignature {
+        #saveSignature {
             align-items: flex-start;
             background-color: rgb(0, 120, 212);
             border-radius: 4px;
@@ -54,11 +54,11 @@
             left: 0;
         }
 
-        #saveSignature:hover, #addSignature:hover {
+        #saveSignature:hover {
             background-color: rgb(0, 108, 192);
         }
 
-        #saveSignature > span, #addSignature > span {
+        #saveSignature > span {
             align-items: center;
             display: flex;
             flex-wrap: nowrap;
@@ -67,16 +67,20 @@
             padding: 0 0 2px 0;
         }
 
+        /* note: the .trumbowyg-* elements are created by Trumbowyg at runtime, so the IDE cannot find them */
+        /*noinspection CssUnusedSymbol*/
         .trumbowyg-box {
             margin: 0 !important;
         }
 
+        /*noinspection CssUnusedSymbol*/
         .trumbowyg-editor[contenteditable=true]:empty::before {
             content: attr(placeholder);
             white-space: pre-wrap;
             color: #999;
         }
 
+        /*noinspection CssUnusedSymbol*/
         .trumbowyg-dropdown-foreColor, .trumbowyg-dropdown-backColor {
             max-width: 252px !important;
         }
@@ -87,7 +91,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/Trumbowyg/2.19.1/plugins/colors/ui/trumbowyg.colors.min.css"/>
 </head>
 <body>
-<textarea id="signatureText" style="display:none" placeholder="To get started, type or paste your signature here, then press ‘Save Signature’
+<textarea id="signatureText" aria-label="Signature" style="display:none" placeholder="To get started, type or paste your signature here, then press ‘Save Signature’
 
 Next time you schedule an event, just press ‘Add Signature’ to append the saved signature to your message.
 

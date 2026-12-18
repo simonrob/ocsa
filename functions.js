@@ -4,7 +4,6 @@ const errorNotificationKey = 'calendarSignatureError';
 // roamingSettings are limited to 32KB in total (including keys and JSON overhead) - leave some space for that
 const maxEncodedSignatureLength = 31 * 1024;
 
-let existingBody = '';
 let requestHeader = undefined;
 
 // explicitly register the ribbon button's function (needed for newer versions; no effect on older versions)
@@ -53,6 +52,13 @@ Office.onReady(function (info) {
                     trumbowygElement.trumbowyg('html',
                         Base64.decode(Office.context.roamingSettings.get(signatureSetting)));
                 }
+
+                // the textarea is hidden by Trumbowyg, so label its visible editor element for screen readers
+                trumbowygElement.prev('.trumbowyg-editor').attr({
+                    'role': 'textbox',
+                    'aria-multiline': 'true',
+                    'aria-label': 'Signature'
+                });
 
                 let height = 100; // to avoid button overlap at small sizes
                 trumbowygElement.closest('.trumbowyg-box').css({minHeight: height});
@@ -166,16 +172,10 @@ function saveSignature() {
     });
 }
 
-function addSignature(firstTime) {
-    // if triggered from the ribbon button (i.e., not a taskpane) we get an anonymous callback and notify once complete
-    if (typeof firstTime === 'object') {
-        try {
-            if (typeof firstTime.completed === 'function') {
-                requestHeader = firstTime;
-            }
-        } catch (error) {
-        }
-        firstTime = true;
+function addSignature(event) {
+    // if triggered from the ribbon button (i.e., not a taskpane) we get an event object and notify once complete
+    if (event && typeof event === 'object' && typeof event.completed === 'function') {
+        requestHeader = event;
     }
 
     if (!Office.context.roamingSettings.get(signatureSetting)) {
@@ -188,7 +188,7 @@ function addSignature(firstTime) {
             function (asyncResult) {
                 if (asyncResult.status === Office.AsyncResultStatus.Succeeded) {
                     const dialog = asyncResult.value;
-                    dialog.addEventHandler(Office.EventType.DialogMessageReceived, function (message) {
+                    dialog.addEventHandler(Office.EventType.DialogMessageReceived, function () {
                         dialog.close(); // the only message we ever send is "signature saved"; no need to check content
 
                         // it would be better to call addSignature (with requestHeader) to add the signature straight
@@ -225,23 +225,10 @@ function addSignature(firstTime) {
                 // note: we splice rather than using String.replace, which would interpret `$` patterns in the signature
                 const bodyCloseIndex = lastBodyCloseIndex(body);
                 if (bodyCloseIndex !== -1) {
-                    appendSignature(false, body.slice(0, bodyCloseIndex) + signature + body.slice(bodyCloseIndex));
+                    appendSignature(body.slice(0, bodyCloseIndex) + signature + body.slice(bodyCloseIndex));
                 } else {
-                    appendSignature(false, body + signature);
+                    appendSignature(body + signature);
                 }
-
-                /*
-                // note: removed this more complex approach as it needs more testing in desktop apps
-                if (firstTime) {
-                    // first step: get the existing body to later check whether it has a signature already
-                    existingBody = asyncResult.value;
-                    appendSignature(false, Base64.decode(Office.context.roamingSettings.get(signatureSetting)));
-                } else {
-                    // third step: asyncResult.value is now the signature as re-formatted by Outlook
-                    appendSignature(false, cleanIDAndClassValues(existingBody.replace(asyncResult.value, '')) +
-                        asyncResult.value);
-                }
-                */
             } else {
                 reportError('Unable to read the event’s description', 'addSignature', asyncResult);
             }
@@ -286,23 +273,18 @@ function reportError(userMessage, context, asyncResult) {
     completeRequest();
 }
 
-function appendSignature(firstTime, bodyContent) {
+function appendSignature(bodyContent) {
     Office.context.mailbox.item.body.setAsync(
         bodyContent,
         {coercionType: Office.CoercionType.Html},
         function (asyncResult) {
             if (asyncResult.status === Office.AsyncResultStatus.Succeeded) {
-                if (firstTime) {
-                    // second step: add just the signature, replacing the existing body
-                    addSignature(false);
-                } else {
                 // final step: hide the "working on your request" message (and any previous error)
                 try {
                     Office.context.mailbox.item.notificationMessages.removeAsync(errorNotificationKey);
                 } catch (error) {
                 }
                 completeRequest();
-                }
             } else {
                 reportError('Unable to add the signature', 'appendSignature', asyncResult);
             }
@@ -317,15 +299,15 @@ function appendSignature(firstTime, bodyContent) {
  *  https://www.webtoolkit.info/javascript_base64.html
  *
  **/
-var Base64 = {
+const Base64 = {
     // private property
     _keyStr: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=',
 
     // public method for encoding
     encode: function (input) {
-        var output = '';
-        var chr1, chr2, chr3, enc1, enc2, enc3, enc4;
-        var i = 0;
+        let output = '';
+        let chr1, chr2, chr3, enc1, enc2, enc3, enc4;
+        let i = 0;
         input = Base64._utf8_encode(input);
         while (i < input.length) {
             chr1 = input.charCodeAt(i++);
@@ -348,11 +330,11 @@ var Base64 = {
 
     // public method for decoding
     decode: function (input) {
-        var output = '';
-        var chr1, chr2, chr3;
-        var enc1, enc2, enc3, enc4;
-        var i = 0;
-        input = input.replace(/[^A-Za-z0-9\+\/\=]/g, '');
+        let output = '';
+        let chr1, chr2, chr3;
+        let enc1, enc2, enc3, enc4;
+        let i = 0;
+        input = input.replace(/[^A-Za-z0-9+\/=]/g, '');
         while (i < input.length) {
             enc1 = this._keyStr.indexOf(input.charAt(i++));
             enc2 = this._keyStr.indexOf(input.charAt(i++));
@@ -375,11 +357,11 @@ var Base64 = {
 
     // private method for UTF-8 encoding
     _utf8_encode: function (string) {
-        var utftext = '';
+        let utftext = '';
         string = string.replace(/\r\n/g, '\n');
-        for (var n = 0; n < string.length; n++) {
-            var c = string.charCodeAt(n);
-            var next = n + 1 < string.length ? string.charCodeAt(n + 1) : 0;
+        for (let n = 0; n < string.length; n++) {
+            const c = string.charCodeAt(n);
+            const next = n + 1 < string.length ? string.charCodeAt(n + 1) : 0;
             if (c < 128) {
                 utftext += String.fromCharCode(c);
             } else if ((c > 127) && (c < 2048)) {
@@ -388,7 +370,7 @@ var Base64 = {
             } else if (c >= 0xD800 && c <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) {
                 // surrogate pair (e.g., emoji): encode as a single 4-byte sequence (standard UTF-8)
                 // note: older versions encoded each half separately (CESU-8); _utf8_decode handles both
-                var codePoint = ((c - 0xD800) << 10) + (next - 0xDC00) + 0x10000;
+                const codePoint = ((c - 0xD800) << 10) + (next - 0xDC00) + 0x10000;
                 utftext += String.fromCharCode((codePoint >> 18) | 240);
                 utftext += String.fromCharCode(((codePoint >> 12) & 63) | 128);
                 utftext += String.fromCharCode(((codePoint >> 6) & 63) | 128);
@@ -405,10 +387,9 @@ var Base64 = {
 
     // private method for UTF-8 decoding
     _utf8_decode: function (utftext) {
-        var string = '';
-        var i = 0;
-        var c, c1, c2, c3;
-        c = c1 = c2 = 0;
+        let string = '';
+        let i = 0;
+        let c, c2, c3;
         while (i < utftext.length) {
             c = utftext.charCodeAt(i);
             if (c < 128) {
@@ -422,8 +403,8 @@ var Base64 = {
                 // 4-byte sequence - decode to a surrogate pair
                 c2 = utftext.charCodeAt(i + 1);
                 c3 = utftext.charCodeAt(i + 2);
-                var c4 = utftext.charCodeAt(i + 3);
-                var codePoint = (((c & 7) << 18) | ((c2 & 63) << 12) | ((c3 & 63) << 6) | (c4 & 63)) - 0x10000;
+                const c4 = utftext.charCodeAt(i + 3);
+                const codePoint = (((c & 7) << 18) | ((c2 & 63) << 12) | ((c3 & 63) << 6) | (c4 & 63)) - 0x10000;
                 string += String.fromCharCode(0xD800 + (codePoint >> 10), 0xDC00 + (codePoint & 1023));
                 i += 4;
             } else {
