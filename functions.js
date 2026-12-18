@@ -7,6 +7,15 @@ const maxEncodedSignatureLength = 31 * 1024;
 let existingBody = '';
 let requestHeader = undefined;
 
+// explicitly register the ribbon button's function (needed for newer versions; no effect on older versions)
+try {
+	if (typeof Office !== 'undefined' && Office.actions && typeof Office.actions.associate === 'function') {
+		Office.actions.associate('addSignature', addSignature);
+	}
+} catch (error) {
+	console.log('Office.actions.associate failed:', error);
+}
+
 Office.onReady(function(info) {
 	// note: used in both the add signature button and the standalone taskpane, so we need to check objects exist
 	if (info.host === Office.HostType.Outlook) {
